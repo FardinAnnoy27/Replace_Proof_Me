@@ -3,46 +3,58 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#fffdf5">
+<meta name="theme-color" content="#FAFAFA">
 <meta name="description" content="Build a practical AI adaptation roadmap for your career.">
 <title>Replace-Proof Me — Build Your AI Adaptation Roadmap</title>
-<link rel="stylesheet" href="/theme.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;800&family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<script defer src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/theme.css">
+<script defer src="/i18n.js"></script>
 <script defer src="/app.js"></script>
 </head>
 <body>
 <div class="page-wrap">
-<nav class="topbar"><a href="/" class="brand">REPLACE-PROOF ME<span>®</span></a><div class="topbar-actions"><button id="nav-roadmap" class="suite-nav active" type="button">🗺️ ROADMAP</button><button id="compare-toggle" class="nav-compare-btn suite-nav" type="button">⚔️ COMPARE</button><button id="nav-resume" class="suite-nav" type="button">📄 RESUME UPGRADER</button><button id="hub-open" class="nav-hub-btn suite-nav" type="button">MY HUB (<span id="hub-count">0</span>)</button><div class="free-pill">100% FREE <i></i> NO LOGIN</div></div></nav>
+<nav class="topbar" aria-label="Main navigation">
+  <a href="/" class="brand"><span class="brand-mark">R</span><span>Replace-Proof Me</span><span class="brand-version">v2.0</span></a>
+  <div class="topbar-nav" aria-label="Career tools">
+    <button id="nav-roadmap" class="suite-nav active" type="button">Roadmap</button>
+    <button id="compare-toggle" class="nav-compare-btn suite-nav" type="button">Compare</button>
+    <button id="nav-resume" class="suite-nav" type="button">Resume Upgrader</button>
+  </div>
+  <div class="topbar-actions">
+    <button id="lang-toggle" class="lang-toggle" type="button" aria-label="Switch language">EN | বাংলা</button>
+    <button id="hub-open" class="nav-hub-btn suite-nav" type="button">My Hub (<span id="hub-count">0</span>)</button>
+  </div>
+</nav>
 <main class="shell">
 <section class="hero" id="hero">
 <div class="eyebrow"><span class="eyebrow-dot"></span> YOUR CAREER, UPGRADED FOR THE AI ERA</div>
-<h1>AI Won't Replace You.<br><span class="marker">Someone Using AI Will.</span></h1>
-<p class="hero-copy">Get a practical roadmap to automate the boring stuff, work smarter with AI, and build the human skills that set you apart.</p>
+<h1>Design a career<br><em class="marker">AI cannot replace.</em></h1>
+<p class="hero-copy">A clear, practical plan to work with AI, strengthen your human advantage, and make your next career move with confidence.</p>
 <form class="form-card" id="roadmap-form">
 <label for="role">WHAT DO YOU DO — OR WANT TO BECOME?</label>
+<div class="role-search-row">
 <input id="role" class="role-input" type="text" maxlength="60" placeholder="e.g. Software Engineer, BBA Student...">
-<div class="level-label">PICK YOUR EXPERIENCE LEVEL</div>
-<div class="level-grid" id="level-grid">
-<button type="button" class="level-btn selected" data-level="Student">STUDENT</button>
-<button type="button" class="level-btn" data-level="Entry-Level">ENTRY-LEVEL</button>
-<button type="button" class="level-btn" data-level="Mid-Career">MID-CAREER</button>
+  <select id="level-select" class="level-select" aria-label="Experience level">
+    <option value="Student">Student</option>
+    <option value="Entry-Level">Entry-Level</option>
+    <option value="Mid-Career">Mid-Career</option>
+  </select>
+  <button class="primary-btn" id="generate-btn" type="submit">Analyze Role <span aria-hidden="true">→</span></button>
 </div>
-<button class="primary-btn" id="generate-btn" type="submit">BUILD MY ROADMAP →</button>
 <p class="form-foot">NO ACCOUNT. NO PAYMENT. JUST A PLAN.</p>
 <div class="error-banner" id="form-error" role="alert" hidden></div>
 </form>
 <div class="demo-block">
-<div class="demo-title">INSTANT DEMO ROLES <span>0ms · NO AI CALL</span></div>
+<div class="demo-title">START WITH A ROLE <span>INSTANT PREVIEW</span></div>
 <div class="demo-chips">
-<button class="chip chip-mint" data-role="Computer Science Student" data-level="Student">💻 CS STUDENT</button>
-<button class="chip chip-pink" data-role="Graphic Designer" data-level="Entry-Level">✳ GRAPHIC DESIGNER</button>
-<button class="chip chip-blue" data-role="Accountant" data-level="Entry-Level">▤ ACCOUNTANT</button>
-<button class="chip chip-yellow" data-role="Content Writer" data-level="Entry-Level">✎ CONTENT WRITER</button>
-<button class="chip chip-lav" data-role="BBA Student" data-level="Student">◈ BBA STUDENT</button>
-<button class="chip chip-blue" data-role="Digital Marketer" data-level="Entry-Level">↗ DIGITAL MARKETER</button>
+<button class="chip chip-mint" data-role="Computer Science Student" data-level="Student">CS Student</button>
+<button class="chip chip-pink" data-role="Graphic Designer" data-level="Entry-Level">Graphic Designer</button>
+<button class="chip chip-blue" data-role="Accountant" data-level="Entry-Level">Accountant</button>
+<button class="chip chip-yellow" data-role="Content Writer" data-level="Entry-Level">Content Writer</button>
+<button class="chip chip-lav" data-role="BBA Student" data-level="Student">BBA Student</button>
+<button class="chip chip-blue" data-role="Digital Marketer" data-level="Entry-Level">Digital Marketer</button>
 </div>
 </div>
 </section>
@@ -64,33 +76,34 @@
 <section class="results" id="results" hidden>
 <div class="results-top"><button class="back-btn" id="new-roadmap">← NEW ROADMAP</button><span class="result-kicker">YOUR PERSONAL AI-ADAPTATION BLUEPRINT</span></div>
 <div class="overview brutal-card">
-<div class="overview-main"><div class="level-tag" id="result-level"></div><h2 id="result-role"></h2><p id="result-tagline"></p><div class="source-pill" id="result-source"></div></div>
-<div class="score-stamp"><span>AI-LEVERAGE</span><strong id="result-score"></strong><small>/ 100</small><em>YOUR ADVANTAGE</em><button id="quiz-open" class="personalize-btn" type="button">🎯 PERSONALIZE MY SCORE (60s)</button><small id="personal-score-label"></small></div>
+<div class="overview-main"><div class="overview-tags"><div class="level-tag" id="result-level"></div><span class="risk-badge">TASK-LEVEL RISK</span></div><h2 id="result-role"></h2><p id="result-tagline"></p><div class="source-pill" id="result-source"></div><button id="roadmap-copy-link" class="share-link-btn" type="button">🔗 COPY SHARE LINK</button></div>
+<div class="score-stamp"><span>AI-LEVERAGE SCORE</span><strong id="result-score"></strong><small>/ 100</small><div class="score-meter" role="progressbar" aria-label="AI leverage score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="score-meter-fill"></i></div><em>YOUR ADVANTAGE</em><button id="quiz-open" class="personalize-btn" type="button">Personalize Score (60s)</button><small id="personal-score-label"></small><span id="personalized-badge" class="personalized-badge" hidden>★ PERSONALIZED</span><button id="quiz-retake" class="quiz-retake" type="button" hidden>Retake</button></div>
 </div>
+<div class="top-moat"><b>Top human moat</b><span id="top-moat-skill"></span></div>
 <div class="bucket-heading"><span>01 / 02 / 03</span><h2>YOUR THREE-BUCKET GAME PLAN</h2></div>
 <div class="bucket-tabs" id="bucket-tabs">
 <button class="active-mint" data-bucket="automate">01 AUTOMATE</button><button data-bucket="assist">02 AI-ASSISTED</button><button data-bucket="human">03 HUMAN MOAT</button>
 </div>
 <div class="bucket-grid">
-<section class="bucket-card mint-card show-mobile" id="bucket-automate"><header><span>01</span><div><h3>AUTOMATE NOW</h3><p>Let free AI handle repeatable work.</p></div></header><div id="automate-list"></div></section>
-<section class="bucket-card blue-card" id="bucket-assist"><header><span>02</span><div><h3>AI-ASSISTED</h3><p>Human judgment + AI speed.</p></div></header><div id="assist-list"></div></section>
-<section class="bucket-card pink-card" id="bucket-human"><header><span>03</span><div><h3>HUMAN-ONLY MOAT</h3><p>Double down on what makes you you.</p></div></header><div id="human-list"></div></section>
+<section class="bucket-card mint-card show-mobile" id="bucket-automate"><header><span>01</span><div><h3>AUTOMATE &amp; DELEGATE</h3><p>Let AI handle repeatable work.</p></div></header><div id="automate-list"></div></section>
+<section class="bucket-card blue-card" id="bucket-assist"><header><span>02</span><div><h3>AI-AUGMENTED WORKFLOW</h3><p>Human judgment with AI speed.</p></div></header><div id="assist-list"></div></section>
+<section class="bucket-card pink-card" id="bucket-human"><header><span>03</span><div><h3>HUMAN-MOAT SKILLS</h3><p>Build the work only you can own.</p></div></header><div id="human-list"></div></section>
 </div>
-<section id="interview-section" class="interview-section"><div class="section-title"><span>04 / HUMAN JUDGMENT IN ACTION</span><h2>WHY SHOULD WE HIRE YOU OVER AI?</h2><p>Practice role-specific questions that test judgment, ownership, and the human edge.</p></div><div id="interview-list" class="interview-list"></div></section>
+<section id="interview-section" class="interview-section"><div class="section-title"><span>04 / HUMAN JUDGMENT IN ACTION</span><h2>🎤 "WHY HIRE YOU OVER AI?" INTERVIEW PREP</h2><p>Practice role-specific questions that test judgment, ownership, and the human edge.</p></div><div id="interview-list" class="interview-list"></div></section>
 <section class="action-section">
-<div class="section-title"><span>04 / THE NEXT 30 DAYS</span><h2>LESS SCROLLING. MORE DOING.</h2><p>Small moves. Real momentum. Check them off as you go.</p></div>
+<div class="section-title"><span>05 / THE NEXT 30 DAYS</span><h2>LESS SCROLLING. MORE DOING.</h2><p>Small moves. Real momentum. Check them off as you go.</p></div>
 <div class="progress-wrap"><div class="progress-meta"><strong id="progress-count">0 / 12 TASKS COMPLETED</strong><span id="progress-percent">0%</span></div><div class="progress-track"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div></div>
 <div class="weeks-grid" id="weeks-grid"></div>
 </section>
 <section class="share-section">
-<div class="section-title"><span>05 / SHOW YOUR EDGE</span><h2>YOUR PROGRESS. YOUR PROOF.</h2><p>Make your roadmap shareable. Your next chapter looks good on you.</p></div>
+<div class="section-title"><span>06 / SHOW YOUR EDGE</span><h2>YOUR PROGRESS. YOUR PROOF.</h2><p>Make your roadmap shareable. Your next chapter looks good on you.</p></div>
 <div class="scorecard-shell"><div id="scorecard" class="scorecard">
 <div class="scorecard-top"><span>REPLACE-PROOF ME®</span><span>MY 2026 AI-PROOF ROADMAP</span></div>
 <div class="scorecard-middle"><div class="scorecard-role"><div class="scorecard-level" id="card-level"></div><h2 id="card-role"></h2><p id="card-tagline"></p></div><div class="scorecard-score"><strong id="card-score"></strong><span>/100</span><small>AI-LEVERAGE</small><b id="personal-stamp" hidden>PERSONALIZED</b></div></div>
 <div class="scorecard-bottom"><div class="mini-box mini-mint"><small>AUTOMATE FIRST</small><strong id="card-automate"></strong></div><div class="mini-box mini-pink"><small>MY HUMAN MOAT</small><strong id="card-human"></strong></div></div>
 <div class="scorecard-watermark"><span>BUILT FOR THE AI ERA.</span><b>replace-proof-me.hatchable.site</b></div>
 </div></div>
-<div class="share-actions"><button class="download-btn" id="download-card" type="button">↓ DOWNLOAD PNG CARD</button><button id="roadmap-copy-link" class="share-link-btn" type="button">🔗 COPY SHARE LINK</button></div><p class="share-note" id="export-error"></p>
+<div class="share-actions"><button class="download-btn" id="download-card" type="button">↓ DOWNLOAD PNG CARD</button></div><p class="share-note" id="export-error"></p>
 </section>
 <footer class="results-footer"><span>REPLACE-PROOF ME®</span><span>ADAPT WITH INTENTION. BUILD WITH CONFIDENCE.</span></footer>
 </section>
@@ -106,4 +119,4 @@
 <footer class="site-footer"><span>© 2026 REPLACE-PROOF ME</span><span>MADE FOR HUMANS WHO KEEP LEARNING.</span></footer>
 <div id="hub-backdrop" class="hub-backdrop" hidden></div><aside id="hub-drawer" class="hub-drawer" aria-label="My AI-Proof Hub" aria-hidden="true" hidden><div class="hub-drawer-head"><div><span>YOUR PERSONAL COMMAND CENTER</span><h2>MY AI-PROOF HUB</h2></div><button id="hub-close" class="hub-close" type="button" aria-label="Close hub">✕</button></div><section class="hub-readiness"><span>OVERALL AI-READINESS</span><div class="hub-rank" id="hub-rank">AI CURIOUS</div><div class="hub-progress-meta"><strong id="hub-progress-count">0 / 0 TASKS</strong><b id="hub-progress-percent">0%</b></div><div class="hub-progress-track"><div id="hub-progress-fill" class="hub-progress-fill"></div></div><p>Progress across every roadmap saved on this device.</p></section><div class="hub-list-heading"><h3>SAVED ROADMAPS</h3><span id="hub-list-count">0 SAVED</span></div><div id="hub-roadmaps-list" class="hub-roadmaps-list"></div><button id="hub-clear-all" class="hub-clear-btn" type="button">CLEAR ALL DATA</button></aside>
 </div>
-<div id="quiz-modal" class="quiz-modal" hidden><div class="quiz-backdrop" data-qclose></div><section class="quiz-dialog"><header>PERSONAL READINESS / 60 SEC <button data-qclose>✕</button></header><h2>Personalize your score</h2><strong id="quiz-step">1 / 5</strong><div class="quiz-progress"><i id="quiz-progress-fill"></i></div><p id="quiz-question"></p><div id="quiz-options"></div><footer><button id="quiz-back">← BACK</button><button id="quiz-next">NEXT →</button></footer></section></div></body></html>
+<div id="quiz-modal" class="quiz-modal" hidden><div class="quiz-backdrop" data-qclose></div><section class="quiz-dialog" role="dialog" aria-modal="true" aria-labelledby="quiz-title"><header>PERSONAL READINESS / 60 SEC <button data-qclose aria-label="Close quiz">✕</button></header><h2 id="quiz-title">Personalize your score</h2><strong id="quiz-step">1 / 5</strong><div class="quiz-progress"><i id="quiz-progress-fill"></i></div><p id="quiz-question"></p><div id="quiz-options"></div><footer><button id="quiz-back" type="button">← BACK</button><button id="quiz-next" type="button">NEXT →</button></footer></section></div></body></html>

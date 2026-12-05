@@ -1,6 +1,6 @@
 # Replace-Proof Me
 
-A stateless, mobile-first AI adaptation roadmap generator. It turns a job title or university major into three practical buckets: Automate Now, AI-Assisted, and Human-Only Moat, plus a 30-day plan and downloadable PNG scorecard.
+A stateless, mobile-first AI adaptation roadmap generator. It turns a job title or university major into three practical buckets: Automate Now, AI-Assisted, and Human-Only Moat, plus interview preparation, a 30-day plan, a per-role readiness quiz, and a downloadable PNG scorecard. Roadmaps and comparisons can be shared by URL; the interface supports English and Bengali.
 
 ## Runtime
 
@@ -18,9 +18,10 @@ The app itself has no subscription, login, or database. AI provider usage may co
 
 ## Architecture
 
-- public/index.html: responsive Neo-Brutalist application shell
+- public/index.html: responsive Swiss Editorial Clean application shell and Google Fonts
 - public/theme.css: design tokens and component styles
-- public/app.js: interactive UI, demo role selection, action plan state, PNG export
+- public/app.js: interactive UI, demo role selection, action plan state, quizzes, share links, and PNG export
+- public/i18n.js: client-side English/Bengali interface translations
 - lib/roadmaps.js: six complete preseeded role roadmaps
 - lib/roadmap.js: normalization, validation, cache, rate limiting, AI generation
 - api/generate.js: public POST endpoint
@@ -28,4 +29,4 @@ The app itself has no subscription, login, or database. AI provider usage may co
 
 ## API
 
-POST /api/generate accepts { role, level } and returns { data: roadmap, source: static|cache|ai }. POST /api/upgrade-bullet accepts a target role, resume bullet, and supported tone. Invalid requests return HTTP 400; the limit of five new AI roadmaps per hour returns HTTP 429. AI generation requires `GROQ_API_KEY`; missing configuration or provider failures return HTTP 500. Set the key as a Vercel project environment variable for deployments.
+POST /api/generate accepts `{ role, level, lang? }` (`lang` is `en` or `bn`) and returns `{ data: roadmap, source: static|cache|ai }`. It also accepts `{ mode: "resume_upgrade", role, bullet, tone, lang? }` for resume-bullet upgrades; POST /api/upgrade-bullet remains available for compatibility. Invalid requests return HTTP 400; the limit of five new AI roadmaps per hour returns HTTP 429. AI generation requires `GROQ_API_KEY`; missing configuration or provider failures return HTTP 500. Set the key as a Vercel project environment variable for deployments.

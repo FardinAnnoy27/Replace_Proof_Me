@@ -3,7 +3,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   const $ = (selector, root) => (root || document).querySelector(selector);
   const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
-  const state = { level: 'Student', roadmap: null, checks: new Set(), bucket: 'automate', loading: false, compareView: false };
+  const state = { level: 'Student', roadmap: null, checks: new Set(), bucket: 'automate', loading: false, comparing: false, compareView: false };
   let isGenerating = false;
   let loadingInterval = null;
   let loadingCopyIndex = 0;
@@ -25,16 +25,25 @@ document.addEventListener('DOMContentLoaded', function () {
   function roadmapKey(role, level) { return String(role).trim().toLowerCase() + '|' + String(level).trim().toLowerCase(); }
   function progressFor(data) {
     const all = readStore(STORAGE_PROGRESS, {});
-    return Array.isArray(all[roadmapKey(data.role, data.level)]) ? all[roadmapKey(data.role, data.level)] : [];
+    if (!data || !Array.isArray(data.roadmap_30_days) || !all || typeof all !== 'object' || Array.isArray(all)) return [];
+    const saved = all[roadmapKey(data.role, data.level)];
+    if (!Array.isArray(saved)) return [];
+    const validKeys = new Set();
+    data.roadmap_30_days.forEach(week => week.action_items.forEach((item, index) => validKeys.add(week.week + '-' + index)));
+    return Array.from(new Set(saved.filter(key => typeof key === 'string' && validKeys.has(key))));
   }
   function persistProgress() {
     if (!state.roadmap) return;
-    const all = readStore(STORAGE_PROGRESS, {});
+    const stored = readStore(STORAGE_PROGRESS, {});
+    const all = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
     all[roadmapKey(state.roadmap.role, state.roadmap.level)] = Array.from(state.checks);
     writeStore(STORAGE_PROGRESS, all);
     updateHub();
   }
-  function savedRoadmaps() { return readStore(STORAGE_ROADMAPS, []); }
+  function savedRoadmaps() {
+    const items = readStore(STORAGE_ROADMAPS, []);
+    return Array.isArray(items) ? items.filter(item => item && item.data && item.role && item.level) : [];
+  }
   function saveRoadmap(data) {
     if (!data || !data.role || !data.level) return;
     const items = savedRoadmaps();
@@ -53,7 +62,8 @@ document.addEventListener('DOMContentLoaded', function () {
     const count = items.length;
     const countEl = $('#hub-count'); if (countEl) countEl.textContent = count;
     const listCount = $('#hub-list-count'); if (listCount) listCount.textContent = count + ' SAVED';
-    const progress = readStore(STORAGE_PROGRESS, {});
+    const storedProgress = readStore(STORAGE_PROGRESS, {});
+    const progress = storedProgress && typeof storedProgress === 'object' && !Array.isArray(storedProgress) ? storedProgress : {};
     let completed = 0, total = 0;
     items.forEach(item => {
       const n = roadmapTaskCount(item.data);
@@ -98,8 +108,14 @@ document.addEventListener('DOMContentLoaded', function () {
     $('#compare-section').hidden = !show;
     $('#hero').hidden = show;
     $('#results').hidden = show || !state.roadmap;
+    $('#resume-view').hidden = true;
+    $('.how-it-works').hidden = show;
+    $('#nav-roadmap').classList.toggle('active', !show);
+    $('#nav-resume').classList.remove('active');
+    $('#compare-toggle').classList.toggle('active', show);
     $('#loading-panel').hidden = true;
     $('#compare-toggle').classList.toggle('is-active', show);
+    $('#nav-resume').classList.remove('active');
     if (show) {
       populateCareerPickers();
       $('#compare-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -131,14 +147,20 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   function findLocalRoadmap(role, level) {
     const normalizedRole = String(role).trim().toLowerCase();
-    const canonicalRole = normalizedRole === 'bba student' ? 'BBA / Business Student' : role;
+    const aliases = {
+      'bba student': 'BBA / Business Student',
+      'bba-student': 'BBA / Business Student',
+      'cs student': 'Computer Science Student',
+      'computer-science-student': 'Computer Science Student'
+    };
+    const canonicalRole = aliases[normalizedRole] || role;
     const key = roadmapKey(canonicalRole, level);
     const seed = Object.keys(PRESEEDED_ROADMAPS).map(k => PRESEEDED_ROADMAPS[k]).find(item => roadmapKey(item.role, item.level) === key);
     if (seed) return seed;
     const saved = savedRoadmaps().find(item => roadmapKey(item.role, item.level) === key);
     return saved && saved.data ? saved.data : null;
   }
-  async function resolveCompareRoadmap(side) {
+  async function resolveCompareRoadmap(side, signal) {
     const custom = $('#career-' + side + '-custom').value.trim();
     const select = $('#career-' + side + '-select');
     const selectedKey = select.value.split('|');
@@ -147,7 +169,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const level = $('#career-' + side + '-level').value || (selected ? selected.level : 'Student');
     const local = findLocalRoadmap(role, level) || Object.keys(PRESEEDED_ROADMAPS).map(key => PRESEEDED_ROADMAPS[key]).find(item => item.role.toLowerCase() === role.toLowerCase());
     if (local) { saveRoadmap(local); return local; }
-    const response = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ role: role, level: level }) });
+    const response = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ mode: 'roadmap', role: role, level: level, lang: window.rpmLanguage ? window.rpmLanguage() : 'en' }), signal: signal });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Could not load ' + role + '.');
     saveRoadmap(result.data);
@@ -168,19 +190,31 @@ document.addEventListener('DOMContentLoaded', function () {
     $('#compare-results').innerHTML = '<section class="score-battle"><div class="battle-title"><span>HEAD-TO-HEAD SCORE BATTLE</span><h3>' + escapeHTML(winner) + (scoreA === scoreB ? '' : ' · HIGHER AI LEVERAGE 🏆') + '</h3></div><div class="battle-scores"><div class="battle-score"><div><strong>' + scoreA + '</strong><span>' + escapeHTML(a.role) + '</span></div><div class="battle-track"><i class="battle-a-fill" style="width:' + scoreA + '%"></i></div></div><div class="battle-score"><div><strong>' + scoreB + '</strong><span>' + escapeHTML(b.role) + '</span></div><div class="battle-track"><i class="battle-b-fill" style="width:' + scoreB + '%"></i></div></div></div></section><div class="compare-columns">' + compareCard(a,'a') + compareCard(b,'b') + '</div><section class="compare-verdict"><span>THE QUICK CAREER VERDICT</span><p>' + escapeHTML(verdict) + '</p></section>';
     $('#compare-results').hidden = false;
   }
-  async function runComparison() {
+  async function runComparison(syncUrl) {
+    if (state.comparing) return;
     const button = $('#compare-run');
     const error = $('#compare-error');
     error.hidden = true; error.textContent = '';
+    state.comparing = true;
     button.disabled = true; button.textContent = 'MATCHING CAREERS…';
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20000);
     try {
-      const results = await Promise.all([resolveCompareRoadmap('a'), resolveCompareRoadmap('b')]);
+      const results = await Promise.all([resolveCompareRoadmap('a', controller.signal), resolveCompareRoadmap('b', controller.signal)]);
       renderComparison(results[0], results[1]);
+      if (syncUrl !== false) {
+        const url = new URL(window.location.href);
+        url.search = '';
+        url.searchParams.set('compare', results[0].role + '_vs_' + results[1].role);
+        window.history.replaceState({}, '', url);
+      }
       updateHub();
     } catch (err) {
-      error.textContent = err.message || 'Unable to compare these careers right now.';
+      error.textContent = err && err.name === 'AbortError' ? 'Comparison timed out after 20 seconds. Please try again.' : err && err.message || 'Unable to compare these careers right now.';
       error.hidden = false;
     } finally {
+      clearTimeout(timeoutId);
+      state.comparing = false;
       button.disabled = false; button.textContent = 'COMPARE NOW ⚔️';
     }
   }
@@ -191,11 +225,8 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   function selectLevel(level) {
     state.level = level;
-    $$('.level-btn[data-level]').forEach(button => {
-      const active = button.dataset.level === level;
-      button.classList.toggle('selected', active);
-      button.setAttribute('aria-pressed', active ? 'true' : 'false');
-    });
+    const select = $('#level-select');
+    if (select) select.value = level;
   }
   function setLoading(loading) {
     state.loading = loading;
@@ -237,12 +268,14 @@ document.addEventListener('DOMContentLoaded', function () {
       panel.classList.toggle('show-mobile', name === bucket);
     });
   }
-  function renderRoadmap(data, source, syncUrl) {
+  function renderRoadmap(data, source) {
     if (!data || !Array.isArray(data.automate_now) || !Array.isArray(data.ai_assisted) || !Array.isArray(data.human_moat) || !Array.isArray(data.roadmap_30_days)) throw new Error('The roadmap data is incomplete.');
     state.roadmap = data;
     state.checks = new Set(progressFor(data));
     $('#result-role').textContent = data.role;
+    $('#result-role').dataset.role = data.role;
     $('#result-level').textContent = data.level;
+    $('#result-level').dataset.level = data.level;
     $('#result-tagline').textContent = data.tagline;
     $('#result-score').textContent = data.adaptation_score;
     $('#result-source').textContent = source === 'static' ? '⚡ INSTANT PRESEEDED ROADMAP' : source === 'cache' ? '⚡ CACHED' : '✨ FRESHLY GENERATED';
@@ -256,26 +289,34 @@ document.addEventListener('DOMContentLoaded', function () {
     $('#card-score').textContent = data.adaptation_score;
     $('#card-automate').textContent = data.automate_now[0].task;
     $('#card-human').textContent = data.human_moat[0].skill;
+    $('#top-moat-skill').textContent = data.human_moat[0].skill + ' — ' + data.human_moat[0].why_ai_cant_replace;
     $('#results').hidden = false;
     $('#loading-panel').hidden = true;
     setBucket('automate');
     $('#export-error').textContent = '';
     saveRoadmap(data);
     const interviewList = $('#interview-list');
-    if (interviewList && Array.isArray(data.interview_prep)) {
-      interviewList.innerHTML = data.interview_prep.map((item, index) => '<details class="interview-card"><summary>Q' + (index + 1) + ' · ' + escapeHTML(item.question) + '</summary><p class="interview-test">WHAT RECRUITERS ARE TESTING: ' + escapeHTML(item.what_they_test) + '</p><div class="interview-framework"><b>WINNING ANSWER FRAMEWORK</b><p>' + escapeHTML(item.winning_framework) + '</p><button data-fw="' + index + '">COPY ANSWER FRAMEWORK</button></div></details>').join('');
-      interviewList._items = data.interview_prep;
-    }
-    if (syncUrl !== false) {
-      const url = new URL(window.location.href);
-      const roleSlug = String(data.role || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-      url.searchParams.set('role', roleSlug);
-      url.searchParams.set('level', data.level);
-      window.history.replaceState({}, '', url);
+    const seededRole = Object.values(PRESEEDED_ROADMAPS).find(item => item.role.toLowerCase() === String(data.role).toLowerCase());
+    const interviewPrep = Array.isArray(data.interview_prep) ? data.interview_prep : seededRole && seededRole.interview_prep || [
+      { question: 'How would you use AI in this role while staying accountable for the final result?', what_they_test: 'Judgment, verification, and clear ownership.', winning_framework: 'Describe the goal and constraints, explain where AI helps, verify the result against evidence, and share the decision and measurable outcome you owned.' },
+      { question: 'Tell us about a time you handled a difficult or ambiguous problem.', what_they_test: 'Problem framing, communication, and adaptability.', winning_framework: 'Use a concise STAR example: context, your specific responsibility, the steps and trade-offs you considered, the outcome, and what you learned.' },
+      { question: 'What can you contribute that an AI-generated deliverable cannot?', what_they_test: 'Role-specific value, collaboration, and accountability.', winning_framework: 'Give a concrete example of understanding people or business context, making a reasoned choice, verifying impact, and taking responsibility for the result.' }
+    ];
+    data.interview_prep = interviewPrep;
+    if (interviewList) {
+      interviewList.innerHTML = interviewPrep.map((item, index) => '<details class="interview-card"><summary><span>' + (window.rpmLanguage && window.rpmLanguage() === 'bn' ? 'প্রশ্ন ' : 'Q') + (index + 1) + '</span> · ' + escapeHTML(item.question) + '</summary><p class="interview-test"><b>WHAT RECRUITERS ARE TESTING:</b> ' + escapeHTML(item.what_they_test) + '</p><div class="interview-framework"><b>WINNING ANSWER FRAMEWORK</b><p>' + escapeHTML(item.winning_framework) + '</p><button data-fw="' + index + '">COPY FRAMEWORK</button></div></details>').join('');
+      interviewList._items = interviewPrep;
     }
     document.dispatchEvent(new Event('roadmap:rendered'));
   }
-  async function generate(roleOverride, levelOverride) {
+  function syncRoadmapUrl(data) {
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.searchParams.set('role', data.role);
+    url.searchParams.set('level', data.level);
+    window.history.replaceState({}, '', url);
+  }
+  async function generate(roleOverride, levelOverride, syncUrl) {
     if (isGenerating) return;
     const roleInput = $('#role');
     const role = String(roleOverride == null ? roleInput.value : roleOverride).trim();
@@ -287,6 +328,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (local) {
       roleInput.value = local.role;
       selectLevel(local.level);
+      if (syncUrl !== false) syncRoadmapUrl(local);
       renderRoadmap(local, Object.values(PRESEEDED_ROADMAPS).includes(local) || PRESEEDED_ROADMAPS[Object.keys(PRESEEDED_ROADMAPS).find(key => PRESEEDED_ROADMAPS[key] === local)] ? 'static' : 'cache');
       return;
     }
@@ -305,14 +347,15 @@ document.addEventListener('DOMContentLoaded', function () {
     try {
       selectLevel(level);
       roleInput.value = role;
-      const response = await fetch('/api/generate', {
+        const response = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({ role: role, level: level }),
+          body: JSON.stringify({ mode: 'roadmap', role: role, level: level, lang: window.rpmLanguage ? window.rpmLanguage() : 'en' }),
         signal: controller.signal
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not build this roadmap. Please try again.');
+      if (syncUrl !== false) syncRoadmapUrl(result.data);
       renderRoadmap(result.data, result.source || 'ai');
     } catch (error) {
       showError(error && error.name === 'AbortError' ? 'Request timed out after 20 seconds. Please try again.' : (error && error.message ? error.message : 'Network error. Your currently displayed roadmap is still available.'));
@@ -352,39 +395,117 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!state.roadmap) { error.textContent = 'Load a roadmap before exporting.'; return; }
     button.disabled = true; button.textContent = 'PREPARING YOUR PNG…'; error.textContent = '';
     try {
-      const node = $('#scorecard');
-      let dataUrl = null;
-      if (window.htmlToImage && typeof window.htmlToImage.toPng === 'function') {
-        try { dataUrl = await window.htmlToImage.toPng(node, { width: 1200, height: 630, pixelRatio: 1, backgroundColor: '#fffdf5', cacheBust: true }); }
-        catch (imageError) { dataUrl = null; }
+      if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      const canvas = document.createElement('canvas');
+      canvas.width = 1200;
+      canvas.height = 630;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas is unavailable.');
+      const roundedRect = (x, y, width, height, radius, fill, stroke) => {
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(x, y, width, height, radius);
+        } else {
+          ctx.moveTo(x + radius, y);
+          ctx.lineTo(x + width - radius, y);
+          ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+          ctx.lineTo(x + width, y + height - radius);
+          ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+          ctx.lineTo(x + radius, y + height);
+          ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+          ctx.lineTo(x, y + radius);
+          ctx.quadraticCurveTo(x, y, x + radius, y);
+        }
+        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke(); }
+      };
+      const fitText = (text, x, y, maxWidth, font) => {
+        ctx.font = font;
+        const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+        const characters = segmenter ? Array.from(segmenter.segment(String(text)), part => part.segment) : Array.from(String(text));
+        let value = characters.join('');
+        while (characters.length && ctx.measureText(value).width > maxWidth) {
+          characters.pop();
+          value = characters.join('') + '…';
+        }
+        ctx.fillText(value, x, y, maxWidth);
+      };
+      const personalized = !$('#personalized-badge').hidden;
+      const scoreValue = $('#result-score').textContent.trim() || String(state.roadmap.adaptation_score);
+      ctx.fillStyle = '#FAFAFA';
+      ctx.fillRect(0, 0, 1200, 630);
+      roundedRect(24, 24, 1152, 582, 18, '#FFFFFF', '#E4E4E7');
+      ctx.fillStyle = '#09090B';
+      ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('Replace-Proof Me', 64, 72);
+      roundedRect(250, 48, 54, 27, 6, '#F4F4F5', '#E4E4E7');
+      ctx.fillStyle = '#71717A';
+      ctx.font = '500 12px "JetBrains Mono", monospace';
+      ctx.fillText('v2.0', 261, 66);
+      ctx.textAlign = 'right';
+      ctx.fillText('CAREER ADAPTATION  /  30-DAY PLAN', 1136, 65);
+      ctx.textAlign = 'left';
+      ctx.strokeStyle = '#E4E4E7';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(64, 96);
+      ctx.lineTo(1136, 96);
+      ctx.stroke();
+      roundedRect(64, 124, 180, 30, 7, '#EEF2FF', '#C7D2FE');
+      ctx.fillStyle = '#4F46E5';
+      ctx.font = '600 13px "JetBrains Mono", monospace';
+      ctx.fillText(String(state.roadmap.level).toUpperCase(), 77, 144);
+      const titleFontSize = String(state.roadmap.role).length > 24 ? 48 : 62;
+      fitText(state.roadmap.role, 64, 230, 770, titleFontSize + 'px "Instrument Serif", Georgia, serif');
+      ctx.fillStyle = '#52525B';
+      ctx.font = '400 20px "Plus Jakarta Sans", sans-serif';
+      fitText(state.roadmap.tagline, 66, 270, 760, '400 20px "Plus Jakarta Sans", sans-serif');
+      roundedRect(900, 118, 236, 250, 13, '#F4F4F5', '#E4E4E7');
+      ctx.fillStyle = '#71717A';
+      ctx.font = '600 12px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('AI-LEVERAGE SCORE', 1018, 153);
+      ctx.fillStyle = '#09090B';
+      ctx.font = '400 104px "Instrument Serif", Georgia, serif';
+      ctx.fillText(scoreValue, 1018, 270);
+      ctx.fillStyle = '#71717A';
+      ctx.font = '500 15px "JetBrains Mono", monospace';
+      ctx.fillText('/ 100', 1018, 299);
+      if (personalized) {
+        roundedRect(947, 319, 142, 29, 14, '#ECFDF5', '#A7F3D0');
+        ctx.fillStyle = '#059669';
+        ctx.font = '700 12px "JetBrains Mono", monospace';
+        ctx.fillText('★ PERSONALIZED', 1018, 338);
       }
-      if (!dataUrl) {
-        const canvas = document.createElement('canvas');
-        canvas.width = 1200; canvas.height = 630;
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#fffdf5'; ctx.fillRect(0, 0, 1200, 630);
-        ctx.strokeStyle = '#111'; ctx.lineWidth = 6; ctx.strokeRect(4, 4, 1192, 622);
-        ctx.fillStyle = '#fde047'; ctx.fillRect(48, 38, 290, 52); ctx.strokeRect(48, 38, 290, 52);
-        ctx.fillStyle = '#111'; ctx.font = 'bold 25px monospace'; ctx.fillText('REPLACE-PROOF ME', 62, 72);
-        ctx.font = 'bold 21px monospace'; ctx.fillText('MY 2026 AI-PROOF ROADMAP', 790, 72);
-        ctx.fillStyle = '#e9d5ff'; ctx.fillRect(50, 145, 190, 40); ctx.strokeRect(50, 145, 190, 40);
-        ctx.fillStyle = '#111'; ctx.font = 'bold 22px monospace'; ctx.fillText(String(state.roadmap.level).toUpperCase(), 62, 173);
-        ctx.font = 'bold 62px sans-serif'; ctx.fillText(String(state.roadmap.role).slice(0, 25), 50, 275);
-        ctx.font = '24px sans-serif'; ctx.fillText(String(state.roadmap.tagline).slice(0, 72), 50, 325);
-        ctx.fillStyle = '#fde047'; ctx.fillRect(930, 140, 210, 190); ctx.strokeRect(930, 140, 210, 190);
-        ctx.fillStyle = '#111'; ctx.font = 'bold 100px sans-serif'; const personalRecord = (() => { try { return JSON.parse(localStorage.getItem('rpm_personal_scores') || '{}')[roadmapKey(state.roadmap.role, state.roadmap.level)]; } catch (_) { return null; } })(); ctx.fillText(String(personalRecord ? personalRecord.score : state.roadmap.adaptation_score), 955, 255);
-        ctx.font = 'bold 20px monospace'; ctx.fillText('AI-LEVERAGE /100', 950, 295);
-        if (personalRecord) { ctx.fillStyle = '#111'; ctx.fillRect(930, 315, 210, 34); ctx.fillStyle = '#a7f3d0'; ctx.font = 'bold 15px monospace'; ctx.fillText('PERSONALIZED', 944, 338); }
-        ctx.fillStyle = '#a7f3d0'; ctx.fillRect(50, 390, 525, 130); ctx.strokeStyle = '#111'; ctx.strokeRect(50, 390, 525, 130);
-        ctx.fillStyle = '#111'; ctx.font = 'bold 20px monospace'; ctx.fillText('AUTOMATE FIRST', 70, 425);
-        ctx.font = 'bold 24px sans-serif'; ctx.fillText(String(state.roadmap.automate_now[0].task).slice(0, 38), 70, 470);
-        ctx.fillStyle = '#fbcfe8'; ctx.fillRect(625, 390, 525, 130); ctx.strokeRect(625, 390, 525, 130);
-        ctx.fillStyle = '#111'; ctx.font = 'bold 20px monospace'; ctx.fillText('MY HUMAN MOAT', 645, 425);
-        ctx.font = 'bold 24px sans-serif'; ctx.fillText(String(state.roadmap.human_moat[0].skill).slice(0, 35), 645, 470);
-        ctx.beginPath(); ctx.moveTo(50, 560); ctx.lineTo(1150, 560); ctx.stroke();
-        ctx.font = 'bold 18px monospace'; ctx.fillText('BUILT FOR THE AI ERA.', 50, 595); ctx.fillText('replace-proof-me.hatchable.site', 820, 595);
-        dataUrl = canvas.toDataURL('image/png');
-      }
+      ctx.textAlign = 'left';
+      roundedRect(64, 334, 1072, 1, 0, '#E4E4E7');
+      roundedRect(64, 388, 516, 124, 10, '#FFF1F2', '#FECDD3');
+      ctx.fillStyle = '#E11D48';
+      ctx.font = '600 12px "JetBrains Mono", monospace';
+      ctx.fillText('AUTOMATE & DELEGATE', 84, 418);
+      ctx.fillStyle = '#09090B';
+      fitText(state.roadmap.automate_now[0].task, 84, 454, 472, '600 19px "Plus Jakarta Sans", sans-serif');
+      roundedRect(620, 388, 516, 124, 10, '#ECFDF5', '#A7F3D0');
+      ctx.fillStyle = '#059669';
+      ctx.font = '600 12px "JetBrains Mono", monospace';
+      ctx.fillText('TOP HUMAN MOAT', 640, 418);
+      ctx.fillStyle = '#09090B';
+      fitText(state.roadmap.human_moat[0].skill, 640, 454, 472, '600 19px "Plus Jakarta Sans", sans-serif');
+      ctx.fillStyle = '#52525B';
+      ctx.font = '400 12px "Plus Jakarta Sans", sans-serif';
+      fitText(state.roadmap.human_moat[0].why_ai_cant_replace, 640, 480, 470, '400 12px "Plus Jakarta Sans", sans-serif');
+      ctx.strokeStyle = '#E4E4E7';
+      ctx.beginPath();
+      ctx.moveTo(64, 548);
+      ctx.lineTo(1136, 548);
+      ctx.stroke();
+      ctx.fillStyle = '#71717A';
+      ctx.font = '500 11px "JetBrains Mono", monospace';
+      ctx.fillText('BUILT FOR THE AI ERA.', 64, 575);
+      ctx.textAlign = 'right';
+      ctx.fillText('replace-proof-me.hatchable.site', 1136, 575);
+      ctx.textAlign = 'left';
+      const dataUrl = canvas.toDataURL('image/png');
       const link = document.createElement('a');
       link.download = 'replace-proof-' + String(state.roadmap.role).toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-scorecard.png';
       link.href = dataUrl; document.body.appendChild(link); link.click(); link.remove();
@@ -415,17 +536,24 @@ document.addEventListener('DOMContentLoaded', function () {
     if (target.closest('#hub-open')) { openHub(); return; }
     if (target.closest('#hub-close') || target.closest('#hub-backdrop')) { closeHub(); return; }
     if (target.closest('#hub-clear-all')) {
-      if (window.confirm('Clear all saved roadmaps and checklist progress from this device?')) {
-        localStorage.removeItem(STORAGE_ROADMAPS); localStorage.removeItem(STORAGE_PROGRESS);
-        state.checks.clear();
-        updateHub(); updateProgress();
+      if (window.confirm(window.rpmTranslate ? window.rpmTranslate('Clear all saved roadmaps and checklist progress from this device?') : 'Clear all saved roadmaps and checklist progress from this device?')) {
+        try {
+          localStorage.removeItem(STORAGE_ROADMAPS);
+          localStorage.removeItem(STORAGE_PROGRESS);
+          localStorage.removeItem('rpm_personal_scores');
+          window.dispatchEvent(new Event('rpm:clear-personal-scores'));
+          state.checks.clear();
+          updateHub(); updateProgress();
+        } catch (error) {
+          showError('Could not clear browser data. Check your browser storage settings and try again.');
+        }
       }
       return;
     }
     const openSaved = target.closest('[data-hub-open]');
     if (openSaved) {
       const item = savedRoadmaps()[Number(openSaved.dataset.hubOpen)];
-      if (item && item.data) { closeHub(); renderRoadmap(item.data, 'cache'); window.scrollTo({ top: $('#results').offsetTop - 20, behavior: 'smooth' }); }
+      if (item && item.data) { closeHub(); syncRoadmapUrl(item.data); renderRoadmap(item.data, 'cache'); window.scrollTo({ top: $('#results').offsetTop - 20, behavior: 'smooth' }); }
       return;
     }
     const deleteSaved = target.closest('[data-hub-delete]');
@@ -434,7 +562,9 @@ document.addEventListener('DOMContentLoaded', function () {
       if (item) {
         items.splice(Number(deleteSaved.dataset.hubDelete), 1);
         writeStore(STORAGE_ROADMAPS, items);
-        const progress = readStore(STORAGE_PROGRESS, {}); delete progress[roadmapKey(item.role, item.level)]; writeStore(STORAGE_PROGRESS, progress);
+        const storedProgress = readStore(STORAGE_PROGRESS, {});
+        const progress = storedProgress && typeof storedProgress === 'object' && !Array.isArray(storedProgress) ? storedProgress : {};
+        delete progress[roadmapKey(item.role, item.level)]; writeStore(STORAGE_PROGRESS, progress);
         updateHub();
       }
       return;
@@ -462,8 +592,15 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     if (target.closest('#compare-run')) { runComparison(); return; }
   });
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && document.body.classList.contains('hub-open')) closeHub();
+  });
   document.addEventListener('change', function (event) {
     const target = event.target;
+    if (target && target.matches && target.matches('#level-select')) {
+      state.level = target.value;
+      return;
+    }
     if (target && target.matches && target.matches('#career-a-select, #career-b-select')) {
       const side = target.id === 'career-a-select' ? 'a' : 'b';
       const chosen = roleOptions().find(item => roadmapKey(item.role, item.level) === target.value);
@@ -488,37 +625,91 @@ document.addEventListener('DOMContentLoaded', function () {
   populateCareerPickers();
   $('#role').value = DEFAULT_ROADMAP.role;
   selectLevel('Student');
-  renderRoadmap(DEFAULT_ROADMAP, 'static', false);
+  renderRoadmap(DEFAULT_ROADMAP, 'static');
+  window.rpmLoadRoadmap = generate;
+  window.rpmRunComparison = runComparison;
+  window.rpmToggleCompare = toggleCompare;
 });
 
 document.addEventListener('DOMContentLoaded',function(){
-const $=s=>document.querySelector(s),all=s=>Array.from(document.querySelectorAll(s)),slug=s=>String(s||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''),role=()=>$('#result-role').textContent.trim(),level=()=>$('#result-level').textContent.trim(),key=()=>slug(role())+':'+slug(level());
-const q=[['Do you use free AI tools weekly for repetitive tasks?',[['Yes',6],['Sometimes',2],['Not yet',-4]]],['Do you persuade, handle ambiguity, or negotiate directly?',[['Yes',5],['Sometimes',2],['Rarely',-3]]],['Do you verify and own output quality?',[['Always',5],['Sometimes',1],['Rarely',-4]]],['Are you building a portfolio or case studies?',[['Yes',5],['In progress',2],['Not yet',-3]]],['Can you explain complex problems to non-experts?',[['Yes',4],['Working on it',1],['Struggle',-2]]]];
+const $=s=>document.querySelector(s),role=()=>$('#result-role').dataset.role||$('#result-role').textContent.trim(),level=()=>$('#result-level').dataset.level||$('#result-level').textContent.trim(),key=()=>role().toLowerCase()+'|'+level().toLowerCase();
+const q=[['Do you use AI in your weekly workflow?',[['Yes',6],['Somewhat',2],['No',-4]]],['Can you negotiate with clients and handle ambiguity?',[['Yes',5],['Somewhat',2],['No',-3]]],['Do you verify outputs and take ownership of quality?',[['Yes',5],['Somewhat',1],['No',-4]]],['Do you share a public portfolio or real-world case studies?',[['Yes',5],['Somewhat',2],['No',-3]]],['Can you explain complex work as clear business outcomes?',[['Yes',4],['Somewhat',1],['No',-2]]]];
 let n=0,answers=[],base=0;
-function store(){try{return JSON.parse(localStorage.getItem('rpm_personal_scores')||'{}')}catch(e){return {}}}
-function score(){let v=store()[key()],s=v?v.score:Number($('#result-score').textContent);$('#result-score').textContent=s;$('#card-score').textContent=s;$('#personal-score-label').textContent=v?'PERSONALIZED SCORE: '+s+'/100 · Retake Quiz':'';$('#personal-stamp').hidden=!v}
-function quiz(){let d=q[n];$('#quiz-step').textContent=(n+1)+' / 5';$('#quiz-progress-fill').style.width=(n+1)*20+'%';$('#quiz-question').textContent=d[0];$('#quiz-options').innerHTML=d[1].map((x,i)=>'<button type="button" data-answer="'+i+'">'+x[0]+' ('+(x[1]>0?'+':'')+x[1]+')</button>').join('');$('#quiz-back').disabled=!n;$('#quiz-next').disabled=answers[n]===undefined;$('#quiz-next').textContent=n===4?'SAVE SCORE':'NEXT →'}
-$('#quiz-open').addEventListener('click',()=>{base=(store()[slug(role())+':'+slug(level())]?.base_score)||Number($('#result-score').textContent)||70;n=0;answers=[];$('#quiz-modal').hidden=false;quiz()});
-$('#quiz-modal').addEventListener('click',e=>{if(e.target.closest('[data-qclose]'))$('#quiz-modal').hidden=true;let b=e.target.closest('[data-answer]');if(b){answers[n]=+b.dataset.answer;quiz()}});
+const volatileScores={};
+const deepLinkParams=new URLSearchParams(location.search),sharedCompare=deepLinkParams.get('compare'),sharedRole=deepLinkParams.get('role');
+if(sharedCompare){
+  const pair=sharedCompare.split('_vs_');
+  if(pair.length===2){
+    $('#compare-toggle').click();
+    ['a','b'].forEach((side,index)=>{
+      const name=pair[index].trim(),select=$('#career-'+side+'-select');
+      const match=Array.from(select.options).find(option=>option.textContent.split(' · ')[0].trim().toLowerCase()===name.toLowerCase());
+      if(match){select.value=match.value;$('#career-'+side+'-level').value=match.value.split('|').pop()}
+      else{$('#career-'+side+'-custom').value=name;$('#career-'+side+'-level').value='Student'}
+    });
+    window.rpmRunComparison(false);
+  }
+}else if(sharedRole){
+  const validLevels=['Student','Entry-Level','Mid-Career'];
+  const requestedLevel=deepLinkParams.get('level');
+  window.rpmLoadRoadmap(sharedRole,validLevels.indexOf(requestedLevel)>=0?requestedLevel:'Student',false);
+}
+function store(){try{const data=JSON.parse(localStorage.getItem('rpm_personal_scores')||'{}');return data&&typeof data==='object'&&!Array.isArray(data)?data:{}}catch(e){return {}}}
+function score(){let v=store()[key()]||volatileScores[key()];if(!v||!Number.isInteger(v.score)||v.score<35||v.score>99)v=null;let s=v?v.score:Number($('#result-score').textContent);$('#result-score').textContent=s;$('#card-score').textContent=s;$('#personal-score-label').textContent=v?'PERSONALIZED SCORE: '+s+'/100':'';$('#personalized-badge').hidden=!v;$('#quiz-retake').hidden=!v;$('#personal-stamp').hidden=!v;const meter=$('#score-meter-fill'),bar=meter&&meter.parentElement;if(meter)meter.style.width=Math.max(0,Math.min(100,s))+'%';if(bar)bar.setAttribute('aria-valuenow',String(Math.max(0,Math.min(100,s))))}
+function quiz(){let d=q[n];$('#quiz-step').textContent=(n+1)+' / 5';$('#quiz-progress-fill').style.width=(n+1)*20+'%';$('#quiz-question').textContent=d[0];$('#quiz-options').innerHTML=d[1].map((x,i)=>'<button type="button" data-answer="'+i+'"><span>'+x[0]+'</span><small> ('+(x[1]>0?'+':'')+x[1]+')</small></button>').join('');$('#quiz-back').disabled=!n;$('#quiz-next').disabled=answers[n]===undefined;$('#quiz-next').textContent=n===4?'SAVE SCORE':'NEXT →'}
+function openQuiz(){quizOpener=document.activeElement;const saved=store()[key()];base=saved&&Number.isInteger(saved.base_score)?saved.base_score:Number($('#result-score').textContent)||70;n=0;answers=[];$('#quiz-modal').hidden=false;quiz();$('#quiz-options button').focus()}
+$('#quiz-open').addEventListener('click',openQuiz);
+$('#quiz-retake').addEventListener('click',openQuiz);
+let quizOpener=null;
+function closeQuiz(){ $('#quiz-modal').hidden=true;if(quizOpener&&quizOpener.isConnected)quizOpener.focus() }
+$('#quiz-modal').addEventListener('click',e=>{if(e.target.closest('[data-qclose]')){closeQuiz();return}let b=e.target.closest('[data-answer]');if(b){answers[n]=+b.dataset.answer;quiz();$('#quiz-next').focus()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#quiz-modal').hidden)closeQuiz()});
 $('#quiz-back').addEventListener('click',()=>{if(n){n--;quiz()}});
-$('#quiz-next').addEventListener('click',()=>{if(answers[n]===undefined)return;if(n<4){n++;quiz()}else{let d=answers.reduce((s,a,i)=>s+q[i][1][a][1],0),v=Math.max(35,Math.min(99,base+d)),st=store();st[key()]={role:role(),level:level(),score:v,base_score:base,delta:d,answers};localStorage.setItem('rpm_personal_scores',JSON.stringify(st));$('#quiz-modal').hidden=true;score()}});
+$('#quiz-next').addEventListener('click',()=>{if(answers[n]===undefined)return;if(n<4){n++;quiz();$('#quiz-options button').focus()}else{let d=answers.reduce((s,a,i)=>s+q[i][1][a][1],0),v=Math.max(35,Math.min(99,base+d)),st=store(),record={role:role(),level:level(),score:v,base_score:base,delta:d,answers:answers.slice()};st[key()]=record;volatileScores[key()]=record;try{localStorage.setItem('rpm_personal_scores',JSON.stringify(st))}catch(e){$('#form-error').textContent='Your score is ready, but browser storage is unavailable so it could not be saved.';$('#form-error').hidden=false}closeQuiz();score()}});
 document.addEventListener('roadmap:rendered',score);
+window.addEventListener('rpm:clear-personal-scores',()=>{Object.keys(volatileScores).forEach(savedKey=>delete volatileScores[savedKey]);score()});
 score();
-$('#interview-list').addEventListener('click',async e=>{let b=e.target.closest('[data-fw]');if(!b)return;try{await navigator.clipboard.writeText($('#interview-list')._items[+b.dataset.fw].winning_framework);b.textContent='COPIED! ✓'}catch{b.textContent='COPY MANUALLY'}});
-$('#roadmap-copy-link').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(location.href);e.target.textContent='LINK COPIED! ✓';setTimeout(()=>e.target.textContent='🔗 COPY SHARE LINK',2000)}catch{e.target.textContent='COPY ADDRESS BAR'}});
-$('#nav-roadmap').addEventListener('click',()=>{ $('#resume-view').hidden=true;$('#compare-section').hidden=true;$('#hero').hidden=false;$('#results').hidden=false});
-$('#nav-resume').addEventListener('click',()=>{ $('#resume-role').value=role();$('#resume-view').hidden=false;$('#compare-section').hidden=true;$('#hero').hidden=true;$('#results').hidden=true});
+async function copyText(text){if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(text);return}const field=document.createElement('textarea');field.value=text;field.setAttribute('readonly','');field.style.position='fixed';field.style.opacity='0';document.body.appendChild(field);field.select();const copied=document.execCommand('copy');field.remove();if(!copied)throw new Error('Clipboard unavailable')}
+$('#interview-list').addEventListener('click',async e=>{let b=e.target.closest('[data-fw]');if(!b)return;const original=b.textContent;try{await copyText($('#interview-list')._items[+b.dataset.fw].winning_framework);b.textContent='COPIED! ✓';setTimeout(()=>b.textContent=original,1800)}catch{b.textContent='COPY MANUALLY'}});
+$('#roadmap-copy-link').addEventListener('click',async e=>{try{await copyText(location.href);e.target.textContent='LINK COPIED! ✓';setTimeout(()=>e.target.textContent='🔗 COPY SHARE LINK',2000)}catch{e.target.textContent='COPY ADDRESS BAR'}});
+$('#nav-roadmap').addEventListener('click',()=>{if(window.rpmToggleCompare)window.rpmToggleCompare(false);$('#resume-view').hidden=true;$('#compare-section').hidden=true;$('#hero').hidden=false;$('#results').hidden=!$('#result-role').textContent.trim();$('.how-it-works').hidden=false;$('#nav-roadmap').classList.add('active');$('#nav-resume').classList.remove('active')});
+$('#nav-resume').addEventListener('click',()=>{if(window.rpmToggleCompare)window.rpmToggleCompare(false);$('#resume-role').value=role();$('#resume-view').hidden=false;$('#compare-section').hidden=true;$('#hero').hidden=true;$('#results').hidden=true;$('.how-it-works').hidden=true;$('#nav-roadmap').classList.remove('active');$('#nav-resume').classList.add('active')});
 $('#resume-view').addEventListener('click',e=>{let b=e.target.closest('[data-resume-demo]');if(!b)return;let d={designer:['Graphic Designer','Designed social media posters in Canva for client pages.','Routine production can be automated; no audience insight or measurable impact is shown.','Used AI-assisted ideation and Canva to develop on-brand social variants, refining hierarchy and composition through client feedback.','Translated audience needs and brand strategy into cohesive creative concepts, presenting rationale and iterating based on stakeholder feedback.'],cs:['CS Student','Wrote CRUD backend APIs using Node.js and Express.','CRUD scaffolding is automatable; validation, testing, and ownership are absent.','Implemented Node.js/Express CRUD endpoints with AI-assisted scaffolding and independently tested schemas, edge cases, and integrations.','Designed maintainable REST endpoints with validation and error handling, documented trade-offs, and verified behavior through automated tests.'],marketer:['BBA / Marketer','Prepared weekly Excel sales reports and competitor spreadsheets.','Routine reporting is automatable; decision insight is not demonstrated.','Streamlined sales and competitor reporting with AI-assisted analysis, validating data and surfacing trends for review.','Synthesized competitor and sales evidence into decision-ready recommendations, explaining assumptions and business implications.']}[b.dataset.resumeDemo];$('#resume-role').value=d[0];$('#resume-bullet').value=d[1];$('#resume-result').hidden=false;$('#resume-result').innerHTML='<div class="resume-before"><h3>BEFORE · AT RISK</h3><p>'+d[1]+'</p><small>'+d[2]+'</small></div><div class="resume-after"><h3>AFTER · REPLACE-PROOF</h3><article><b>AI-Leverage Version</b><p>'+d[3]+'</p><button data-r-copy="3">COPY</button></article><article><b>Human-Moat Version</b><p>'+d[4]+'</p><button data-r-copy="4">COPY</button></article><span class="resume-keywords">Impact · Judgment · AI workflow · Ownership</span></div>';$('#resume-result')._bullets=d});
-$('#resume-result').addEventListener('click',async e=>{let b=e.target.closest('[data-r-copy]');if(!b)return;try{await navigator.clipboard.writeText($('#resume-result')._bullets[+b.dataset.rCopy]);b.textContent='COPIED! ✓';setTimeout(()=>b.textContent='COPY',2000)}catch{b.textContent='COPY MANUALLY'}});
-$('#resume-form').addEventListener('submit',async e=>{e.preventDefault();let b=$('#resume-bullet').value.trim();if(b.length<10||b.length>300){$('#resume-alert').textContent='Bullet must be 10–300 characters.';return}try{let r=await fetch('/api/upgrade-bullet',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:$('#resume-role').value||role(),bullet:b,tone:$('input[name="resume-tone"]:checked').value})}),j=await r.json();if(!r.ok)throw Error(j.error);$('#resume-alert').textContent='Upgrade ready';$('#resume-result').hidden=false;$('#resume-result').innerHTML='<div class="resume-before"><h3>BEFORE</h3><p>'+j.original+'</p><small>'+j.risk_reason+'</small></div><div class="resume-after"><h3>AFTER</h3>'+j.upgrades.map((x,i)=>'<article><b>'+x.label+'</b><p>'+x.bullet+'</p><button data-r-copy="'+i+'">COPY</button></article>').join('')+j.keywords.map(x=>'<span>'+x+'</span>').join('')+'</div>';$('#resume-result')._bullets=j.upgrades.map(x=>x.bullet)}catch(x){$('#resume-alert').textContent=x.message+' · Offline demos remain available'}});
-$('#compare-copy-link')?.addEventListener('click',async e=>{try{await navigator.clipboard.writeText(location.href);e.target.textContent='LINK COPIED! ✓';setTimeout(()=>e.target.textContent='🔗 COPY SHARE LINK',2000)}catch{e.target.textContent='COPY ADDRESS BAR'}});
-$('#compare-toggle').addEventListener('click',()=>setTimeout(()=>{if(!$('#compare-section').hidden){$('#resume-view').hidden=true;$('#hero').hidden=true;$('#results').hidden=true;if($('.how-it-works'))$('.how-it-works').hidden=true;}},30));
-$('#compare-run').addEventListener('click',()=>setTimeout(()=>{let p=['a','b'].map(s=>slug($('#career-'+s+'-custom').value||$('#career-'+s+'-select').selectedOptions[0].textContent)+':'+slug($('#career-'+s+'-level').value)),u=new URL(location.href);u.search='';u.searchParams.set('compare',p.join(','));history.replaceState({},'',u)},80));
+$('#resume-result').addEventListener('click',async e=>{let b=e.target.closest('[data-r-copy]');if(!b)return;try{await copyText($('#resume-result')._bullets[+b.dataset.rCopy]);b.textContent='COPIED! ✓';setTimeout(()=>b.textContent='COPY',2000)}catch{b.textContent='COPY MANUALLY'}});
+let isResumeGenerating=false;
+const escapeResumeHTML=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+function renderResumeResult(data){
+  $('#resume-result').hidden=false;
+  $('#resume-result').innerHTML='<div class="resume-before"><h3>BEFORE · AT RISK</h3><p>'+escapeResumeHTML(data.original)+'</p><small>'+escapeResumeHTML(data.risk_reason)+'</small></div><div class="resume-after"><h3>AFTER · REPLACE-PROOF</h3>'+data.upgrades.map((item,index)=>'<article><b>'+escapeResumeHTML(item.label)+'</b><p>'+escapeResumeHTML(item.bullet)+'</p><button data-r-copy="'+index+'">COPY</button></article>').join('')+data.keywords.map(word=>'<span>'+escapeResumeHTML(word)+'</span>').join('')+'</div>';
+  $('#resume-result')._bullets=data.upgrades.map(item=>item.bullet);
+}
+$('#resume-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  if(isResumeGenerating)return;
+  const bullet=$('#resume-bullet').value.trim();
+  const alert=$('#resume-alert');
+  if(bullet.length<10||bullet.length>300){alert.textContent='Bullet must be 10–300 characters.';return}
+  isResumeGenerating=true;
+  const button=$('.resume-submit');
+  button.disabled=true;
+  button.textContent='UPGRADING…';
+  alert.textContent='Building your resume upgrades…';
+  const controller=new AbortController();
+  const timeoutId=setTimeout(()=>controller.abort(),20000);
+  try{
+    const response=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({mode:'resume_upgrade',role:$('#resume-role').value||role(),bullet:bullet,tone:$('input[name="resume-tone"]:checked').value,lang:window.rpmLanguage?window.rpmLanguage():'en'}),signal:controller.signal});
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||'Could not upgrade this bullet.');
+    renderResumeResult(result);
+    alert.textContent='Upgrade ready';
+  }catch(error){
+    alert.textContent=error.name==='AbortError'?'Request timed out after 20 seconds. Please try again.':(error.message||'Could not upgrade this bullet.')+' · Offline demos remain available';
+  }finally{
+    clearTimeout(timeoutId);
+    isResumeGenerating=false;
+    button.disabled=false;
+    button.textContent='⚡ UPGRADE BULLET →';
+  }
 });
-document.addEventListener('DOMContentLoaded',function(){
-setTimeout(function(){
-const u=new URL(location.href),cmp=u.searchParams.get('compare'),rp=u.searchParams.get('role');
-if(cmp){document.querySelector('#compare-toggle').click();setTimeout(function(){cmp.split(',').slice(0,2).forEach(function(pair,i){let parts=pair.split(':'),side=i?'b':'a',lev=({'student':'Student','entry-level':'Entry-Level','mid-career':'Mid-Career'}[(parts[1]||'student').toLowerCase()]||'Student');document.querySelector('#career-'+side+'-custom').value=(parts[0]||'').replace(/-/g,' ');document.querySelector('#career-'+side+'-level').value=lev;});document.querySelector('#compare-run').click();},180);}
-else if(rp){document.querySelector('#role').value=rp.replace(/-/g,' ');let lev=({'student':'Student','entry-level':'Entry-Level','mid-career':'Mid-Career'}[(u.searchParams.get('level')||'student').toLowerCase()]||'Student'),btn=Array.from(document.querySelectorAll('.level-btn')).find(x=>x.dataset.level===lev);if(btn)btn.click();document.querySelector('#roadmap-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));}
-},550);
+$('#compare-copy-link')?.addEventListener('click',async e=>{try{await copyText(location.href);e.target.textContent='LINK COPIED! ✓';setTimeout(()=>e.target.textContent='🔗 COPY SHARE LINK',2000)}catch{e.target.textContent='COPY ADDRESS BAR'}});
 });

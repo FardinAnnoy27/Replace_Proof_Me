@@ -7,6 +7,7 @@ export default async function handler(req, res) {
   const role = String(body.role || '').trim();
   const bullet = String(body.bullet || '').trim();
   const tone = String(body.tone || 'Impact-Focused');
+  const lang = body.lang === 'bn' ? 'bn' : 'en';
   if (role.length < 2 || role.length > 80) return res.status(400).json({ error: 'Enter a target role between 2 and 80 characters.' });
   if (bullet.length < 10 || bullet.length > 300) return res.status(400).json({ error: 'Resume bullet must contain 10–300 characters.' });
   if (!['Impact-Focused', 'AI-Workflow', 'Leadership'].includes(tone)) {
@@ -14,11 +15,14 @@ export default async function handler(req, res) {
   }
   if (!process.env.GROQ_API_KEY) return res.status(500).json({ error: 'GROQ_API_KEY is not configured.' });
 
-  const ip = String(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || 'unknown').split(',')[0].trim().slice(0, 80);
+  const headers = req.headers || {};
+  const ip = String(headers['x-forwarded-for'] || headers['x-real-ip'] || 'unknown').split(',')[0].trim().slice(0, 80);
   if (!checkRateLimit('resume:' + ip)) {
     return res.status(429).json({ error: 'Free AI upgrade limit reached for this hour. Use the instant examples meanwhile.' });
   }
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 18000);
   try {
     const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
@@ -34,17 +38,20 @@ export default async function handler(req, res) {
         messages: [
           {
             role: 'system',
-            content: 'Return ONLY strict JSON matching this schema: {original:string,risk_reason:string,upgrades:exactly 2 objects {label:string,bullet:string},keywords:3-6 strings}. Do not invent metrics, credentials, employers, or achievements. Preserve truthful scope; make bullets specific and role-relevant. One upgrade is AI-Leverage Version, the other Human-Moat Version. Explain risk as task-level automability without declaring a person replaceable.'
+            content: 'Return ONLY strict JSON matching this schema: {original:string,risk_reason:string,upgrades:exactly 2 objects {label:string,bullet:string},keywords:3-6 strings}. Do not invent metrics, credentials, employers, or achievements. Preserve truthful scope; make bullets specific and role-relevant. One upgrade is AI-Leverage Version, the other Human-Moat Version. Explain risk as task-level automability without declaring a person replaceable.' + (lang === 'bn' ? ' Write the risk explanation, both upgrade labels and bullets, and keywords in clear, natural Bengali (বাংলা), while keeping standard industry terms such as Portfolio, ATS, Prompt Engineering, API, KPI, and Case Study in English.' : '')
           },
           {
             role: 'user',
             content: 'Role: ' + role + '\nTone: ' + tone + '\nOriginal resume bullet: ' + bullet + '\nProduce credible, concise rewrites; if outcomes are not supplied, do not fabricate numeric results.'
           }
         ]
-      })
+      }),
+      signal: controller.signal
     });
-    const result = await response.json();
     if (!response.ok) throw new Error('Groq API request failed with status ' + response.status + '.');
+    let result;
+    try { result = await response.json(); }
+    catch (error) { throw new Error('The Groq API returned invalid JSON.'); }
     const content = result && result.choices && result.choices[0] && result.choices[0].message && result.choices[0].message.content;
     if (typeof content !== 'string') throw new Error('The Groq API returned no structured upgrade.');
     if (result.choices[0].finish_reason === 'length') throw new Error('The Groq API response was truncated.');
@@ -55,6 +62,9 @@ export default async function handler(req, res) {
     return res.json(data);
   } catch (error) {
     console.error('Resume bullet upgrade error:', String(error && error.message || error));
+    if (error && error.name === 'AbortError') return res.status(504).json({ error: 'Resume upgrade timed out. Please try again.' });
     return res.status(500).json({ error: 'The Groq API could not return a valid structured upgrade. Try again or use an instant demo.' });
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
